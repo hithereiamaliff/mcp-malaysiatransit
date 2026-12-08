@@ -9,6 +9,7 @@ import axios from 'axios';
 import { detectAreaFromLocation, getAreaStateMapping } from './geocoding.utils.js';
 import { createApiConfig, getMcpClientHeaders, getMiddlewareUrl } from './middleware-api.js';
 import { registerTripHistoryTools } from './trip-history.tools.js';
+import { calculateFareDisclaimer } from './fare-disclaimer.js';
 
 /**
  * Register all transit-related tools
@@ -950,9 +951,9 @@ ARRIVAL DATA:
 
   server.tool(
     'get_fare_routes',
-    'Get all routes available for fare calculation in a specific area. MUST call this FIRST before calculate_fare to get valid route_id values. Supports: ipoh, seremban, kangar, alor-setar, kota-bharu, kuala-terengganu, melaka, johor, kuching (all BAS.MY distance-based), and penang (Rapid Penang staged + free CAT routes that return RM 0). Klang Valley is not supported here — Rapid KL fares are not in this calculator.',
+    'Get all routes available for fare calculation in a specific area. MUST call this FIRST before calculate_fare to get valid route_id values. Supports: ipoh, seremban, kangar, alor-setar, kota-bharu, kuala-terengganu, kuantan, melaka, johor, kuching (BAS.MY distance-based; Johor also lists Causeway Link and Singapore cross-border routes, at their own fares), kota-kinabalu (BAS.MY Kota Kinabalu\'s own fare table, and JKNS trains), penang (Rapid Penang staged + free CAT routes that return RM 0, and the Penang Ferry), and klang-valley (rail only: Rapid KL LRT, MRT, Monorail and BRT, the LRT Shah Alam Line, KTM Komuter and the KLIA trains; Rapid KL bus fares are not in this calculator).',
     {
-      area: z.coerce.string().describe('Service area ID - must be: ipoh, seremban, kangar, alor-setar, kota-bharu, kuala-terengganu, melaka, johor, kuching, or penang'),
+      area: z.coerce.string().describe('Service area ID - must be: ipoh, seremban, kangar, alor-setar, kota-bharu, kuala-terengganu, kuantan, melaka, johor, kuching, kota-kinabalu, penang, or klang-valley'),
     },
     async ({ area }) => {
       try {
@@ -1031,20 +1032,11 @@ ARRIVAL DATA:
     async ({ area, routeId, fromStop, toStop }) => {
       try {
         const response = await axios.get(`${getMiddlewareUrl()}/api/fare/${area}/calculate`, createApiConfig({ routeId, fromStop, toStop }));
-        
-        // Add disclaimer about fare estimates
-        const disclaimer = `
-💰 FARE CALCULATION DISCLAIMER:
-This fare is an ESTIMATE based on distance traveled along the route.
-• BAS.MY uses distance-based fares (RM 0.05/km, min RM 0.40)
-• Rapid Penang uses staged fare structure
-• Actual fare may vary - please confirm with the bus driver
 
----
+        // Disclaimer built from the middleware's own answer (its fareStructure and
+        // fromTable), so it states the rule the fare was worked out with
+        const disclaimer = calculateFareDisclaimer(response.data);
 
-FARE DETAILS:
-`;
-        
         return {
           content: [
             {
@@ -1072,7 +1064,7 @@ FARE DETAILS:
 
   server.tool(
     'calculate_journey_fare',
-    'Calculate the total fare for a multi-leg bus journey via /api/fare/:areaId/calculate-journey. Per-leg fares are computed from BAS.MY distance tables and Rapid Penang staged fares only. There are no integrated transfers across providers in Malaysia, so the total is just the sum of leg fares. IMPORTANT: this endpoint does NOT apply KTM Komuter Utara matrix, Penang Ferry flat rate, Causeway Link AA1 fixed fare, or free CAT short-circuits. For journeys involving those modes, compute the per-leg fares separately using calculate_ktm_komuter_fare / get_penang_ferry_fare / etc., and sum them manually. For Klang Valley, Rapid KL fares are not in this calculator.',
+    'Calculate the total fare for a multi-leg bus journey via /api/fare/:areaId/calculate-journey. Per-leg fares are computed from BAS.MY\'s distance rate, Rapid Penang staged fares, the Penang Ferry flat fare, BAS.MY Kota Kinabalu\'s fare table, Causeway Link\'s own-fare routes (CG1, CT, JPO1, JPO3, RnF), and the Klang Valley rail and JKNS train fare tables (consecutive Rapid KL, KTM Komuter or JKNS legs are charged as one trip). There are no integrated transfers across providers in Malaysia, so the total is just the sum of leg fares. IMPORTANT: this endpoint does NOT apply KTM Komuter Utara matrix, Causeway Link AA1 or cross-border flat fares, Singapore (LTA) fares, or free CAT short-circuits. For journeys involving those modes, compute the per-leg fares separately using calculate_ktm_komuter_fare / calculate_fare / etc., and sum them manually. For Klang Valley, only rail fares are in this calculator, not Rapid KL buses.',
     {
       area: z.coerce.string().describe('Base service area ID (legs can specify different areas for inter-area journeys)'),
       legs: z.array(z.object({
@@ -1957,7 +1949,7 @@ JOURNEY FARE DETAILS:
 
   server.tool(
     'get_fare_structures',
-    'Get the fare structure definitions used by the middleware. Returns BAS.MY distance-based pricing (baseFare, baseDistance, perKmRate, concessionDiscount), Rapid Penang staged zones (each with maxKm + adult/concession fare), and the list of free Penang CAT routes (CAT, CT13, C13A/B/C, CT14, CT15). Useful for showing users how a fare is computed before calling calculate_fare.',
+    'Get the fare structure definitions used by the middleware. Returns BAS.MY distance-based pricing (baseFare for the first baseDistance km, then perKmRate for each further km or part of one, rounded to the nearest roundTo; a concession fare is concessionDiscount times that rate before rounding, then rounded the same way; the result is the most an operator may charge), Rapid Penang staged zones (each with maxKm + adult/concession fare), and the list of free Penang CAT routes (CAT, CT13, C13A/B/C, CT14, CT15). Useful for showing users how a fare is computed before calling calculate_fare.',
     {},
     async () => {
       try {

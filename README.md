@@ -25,7 +25,7 @@ MCP (Model Context Protocol) server for Malaysia's public transit system, provid
 
 ## Features
 
-- **11 Operational Service Areas + 1 Under Maintenance + 1 Coming Soon** across Malaysia
+- **13 Operational Service Areas** across Malaysia
   - Klang Valley (Rapid Rail KL, Rapid Bus KL, MRT Feeder)
   - Penang (Rapid Penang, Penang Ferry, KTM Komuter Utara)
   - Ipoh (BAS.MY Ipoh, KTM Komuter Utara)
@@ -35,8 +35,8 @@ MCP (Model Context Protocol) server for Malaysia's public transit system, provid
   - Kota Bharu (BAS.MY Kota Bharu, KTM Intercity)
   - Kuala Terengganu, Melaka, Kuching (BAS.MY only)
   - Johor (BAS.MY Johor Bahru + Bas Muafakat Johor — 41 BMJ routes via PAJ adapter)
-  - Kuantan (Under Maintenance)
-  - Kota Kinabalu (Coming Soon)
+  - Kuantan (BAS.MY Kuantan)
+  - Kota Kinabalu (BAS.MY Kota Kinabalu, JKNS trains)
 - **Real-time Vehicle Tracking** - Live positions of buses and trains
 - **Stop Search & Information** - Find stops by name or location
 - **Route Discovery** - Browse available routes with destinations
@@ -398,7 +398,7 @@ Get all routes available for fare calculation in a specific area.
 **Parameters:**
 - `area` (string): Service area ID (e.g., "ipoh", "seremban", "penang", "kangar")
 
-**Supported Areas:** BAS.MY areas (Ipoh, Seremban, Kangar, Alor Setar, Kota Bharu, Kuala Terengganu, Melaka, Johor, Kuching) and Rapid Penang.
+**Supported Areas:** BAS.MY areas (Ipoh, Seremban, Kangar, Alor Setar, Kota Bharu, Kuala Terengganu, Kuantan, Melaka, Johor, Kuching), Kota Kinabalu (BAS.MY Kota Kinabalu's own fare table, and JKNS trains), Rapid Penang (with the free CAT routes and the Penang Ferry) and Klang Valley rail (Rapid KL LRT, MRT, Monorail and BRT, the LRT Shah Alam Line, KTM Komuter and the KLIA trains; not Rapid KL buses). Johor also lists Causeway Link and Singapore cross-border routes, at their own fares.
 
 #### `get_route_stops_for_fare`
 Get all stops on a route with their distances for fare calculation.
@@ -416,17 +416,18 @@ Calculate the bus fare between two stops on a route.
 - `fromStop` (string): Origin stop ID
 - `toStop` (string): Destination stop ID
 
-**Returns:** Adult, concession, and child fares in MYR with disclaimer.
+**Returns:** Adult, concession, and child fares in MYR, after a disclaimer built from the middleware's own fare structure. For BAS.MY it gives the rate the fare was worked out with (per km, rounded to the nearest 10 sen) and says this is the most an operator may charge, so the fare on the bus may be lower.
 
 **Example:**
 ```typescript
 const fare = await tools.calculate_fare({
-  area: "ipoh",
-  routeId: "A32",
-  fromStop: "stop_001",
-  toStop: "stop_015"
+  area: "kangar",
+  routeId: "30275", // R10 Kangar - Changlun
+  fromStop: "4283", // Terminal Changlun
+  toStop: "4278"    // Terminal Bukit Lagi Kangar
 });
-// Returns: { adult: "1.50", concession: "0.75", child: "FREE" }
+// Returns the disclaimer, then the middleware's answer (32.31 km), including
+// fare: { adult: "3.90", concession: "1.90", childUnder7: "FREE", ... }
 ```
 
 #### `calculate_journey_fare`
@@ -917,9 +918,9 @@ try {
 
 | Area ID | Name | Providers | Transit Types | Fare Calculator |
 |---------|------|-----------|---------------|------------------|
-| `klang-valley` | Klang Valley | Rapid Rail KL, Rapid Bus KL, MRT Feeder | Bus, Rail | ❌ (Rapid KL fares not modelled) |
+| `klang-valley` | Klang Valley | Rapid Rail KL, Rapid Bus KL, MRT Feeder | Bus, Rail | ✅ Rail only (Rapid KL bus fares not modelled) |
 | `penang` | Penang | Rapid Penang (incl. free CAT routes — RM 0), Penang Ferry, KTM Komuter Utara | Bus, Ferry, Rail | ✅ |
-| `kuantan` | Kuantan | Under Maintenance | Bus | ❌ |
+| `kuantan` | Kuantan | BAS.MY Kuantan | Bus | ✅ |
 | `ipoh` | Ipoh | BAS.MY Ipoh, KTM Komuter Utara | Bus, Rail | ✅ |
 | `seremban` | Seremban | BAS.MY Seremban, KTM Intercity | Bus, Rail | ✅ |
 | `kangar` | Kangar | BAS.MY Kangar, KTM Komuter Utara | Bus, Rail | ✅ |
@@ -929,7 +930,7 @@ try {
 | `melaka` | Melaka | BAS.MY Melaka | Bus | ✅ |
 | `johor` | Johor Bahru | BAS.MY Johor Bahru + Bas Muafakat Johor (BMJ — 41 routes) | Bus | ✅ |
 | `kuching` | Kuching | BAS.MY Kuching | Bus | ✅ |
-| `kota-kinabalu` | Kota Kinabalu | Coming Soon | - | ❌ |
+| `kota-kinabalu` | Kota Kinabalu | BAS.MY Kota Kinabalu, Keretapi Negeri Sabah (JKNS) | Bus, Rail | ✅ |
 
 ### KTM Services
 
